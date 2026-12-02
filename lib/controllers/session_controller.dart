@@ -289,6 +289,7 @@ class SessionController extends GetxController {
                 tableNumber:
                     OrderMapper.parseTableNumberForOpenByNumber(tableNumber),
                 tableLabel: tableNumber,
+                tableKey: OrderMapper.tableKeyForOpenByNumber(tableNumber),
               )
             : null);
 
@@ -2292,7 +2293,11 @@ class SessionController extends GetxController {
         logOrderFlow(
           '[Table] $parsed not in list → continue, open-by-number at Send',
         );
-        resolved = ResolvedTable(id: 0, tableNumber: parsed);
+        resolved = ResolvedTable(
+          id: 0,
+          tableNumber: parsed,
+          tableKey: OrderMapper.tableKeyForOpenByNumber(normalized),
+        );
       }
     } on ApiException catch (e) {
       _showSnack('Erreur', e.message);
@@ -2305,6 +2310,7 @@ class SessionController extends GetxController {
     final displayNumber = OrderMapper.displayKey(
       orderId: 0,
       tableNumber: resolved.tableNumber,
+      tableKey: resolved.tableKey ?? OrderMapper.tableKeyForOpenByNumber(normalized),
     );
 
     // Fast path: own order already in session list for this table number.
@@ -2330,6 +2336,11 @@ class SessionController extends GetxController {
       return;
     }
 
+    // Keep the number as typed ("015"), never rebuild it from the int ("15").
+    final tableKeyText = OrderMapper.tableKeyForOpenByNumber(normalized) ??
+        resolved.tableKey ??
+        '${resolved.tableNumber}';
+
     final tables = _sessionRepository.cachedTables;
     final ownActiveOrderId = OrderMapper.ownReusableActiveOrderId(
       tables,
@@ -2339,7 +2350,7 @@ class SessionController extends GetxController {
     if (ownActiveOrderId != null && ownActiveOrderId > 0) {
       await _reopenServerOwnedOrderWithoutGuestPrompt(
         orderId: ownActiveOrderId,
-        tableNumber: '${resolved.tableNumber}',
+        tableNumber: tableKeyText,
         tableId: resolved.id,
       );
       return;
@@ -2355,7 +2366,7 @@ class SessionController extends GetxController {
       onConfirm: (couverts) {
         unawaited(_createTableAndOpenDetails(
           context: context,
-          tableNumber: '${resolved.tableNumber}',
+          tableNumber: tableKeyText,
           tableId: resolved.id > 0 ? resolved.id : null,
           couverts: couverts,
         ));
@@ -2540,6 +2551,7 @@ class SessionController extends GetxController {
       tableNumber: parsedTableNumber,
       numberOfGuests: guests,
       tableId: tableId,
+      tableKey: OrderMapper.tableKeyForOpenByNumber(tableNumber),
     );
 
     _upsertOrderInList(placeholder);
@@ -2641,6 +2653,7 @@ class SessionController extends GetxController {
       orderId: 0,
       tableNumber: parsed > 0 ? parsed : null,
       tableLabel: parsed > 0 ? null : tableNumber,
+      tableKey: OrderMapper.tableKeyForOpenByNumber(tableNumber),
     );
 
     // Lightweight shell for navigation only — bootstrap POST …/open is source of truth.
@@ -2653,6 +2666,7 @@ class SessionController extends GetxController {
         tableNumber: parsed > 0 ? parsed : 1,
         numberOfGuests: 1,
         tableId: tableId,
+        tableKey: OrderMapper.tableKeyForOpenByNumber(tableNumber),
       ).copyWith(id: orderId);
     }
 

@@ -1307,6 +1307,9 @@ class TableDetailsController extends GetxController {
 
   int get _optimisticSyncKey => orderNumber.hashCode;
 
+  /// Table number as written in the ticket label (keeps leading zeros).
+  String? get _parsedTableKey => OrderMapper.tableKeyFromRaw(orderNumber);
+
   int get _parsedTableNumber {
     final normalized = orderNumber.replaceFirst(RegExp(r'^T'), '').trim();
     return int.tryParse(normalized) ?? 0;
@@ -3433,6 +3436,7 @@ class TableDetailsController extends GetxController {
         OrderMapper.buildSessionPlaceholderOrder(
           tableNumber: _parsedTableNumber,
           numberOfGuests: 1,
+          tableKey: _parsedTableKey,
         );
     _simpleAddBatchRollback = null;
 
@@ -3707,6 +3711,7 @@ class TableDetailsController extends GetxController {
       current = OrderMapper.buildSessionPlaceholderOrder(
         tableNumber: _parsedTableNumber,
         numberOfGuests: 1,
+        tableKey: _parsedTableKey,
       );
     }
     current = OrderMapper.ensureSessionDisplayHydrated(current);
@@ -3747,6 +3752,7 @@ class TableDetailsController extends GetxController {
       current = OrderMapper.buildSessionPlaceholderOrder(
         tableNumber: _parsedTableNumber,
         numberOfGuests: 1,
+        tableKey: _parsedTableKey,
       );
     }
     current = OrderMapper.ensureSessionDisplayHydrated(current);
@@ -3813,6 +3819,7 @@ class TableDetailsController extends GetxController {
         OrderMapper.buildSessionPlaceholderOrder(
           tableNumber: _parsedTableNumber,
           numberOfGuests: 1,
+          tableKey: _parsedTableKey,
         );
     final effectiveLayoutHints = layoutHints ?? snapshot.displayEntries;
     final epochAtEnqueue = _ticketMutationEpoch;

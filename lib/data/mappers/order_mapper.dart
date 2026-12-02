@@ -16,10 +16,14 @@ class ResolvedTable {
     this.existingOrderId,
     this.status,
     this.isSeparated = false,
+    this.tableKey,
   });
 
   final int id;
   final int tableNumber;
+
+  /// Table number exactly as written (keeps leading zeros, e.g. "015").
+  final String? tableKey;
   final int? salesZoneId;
   final int? existingOrderId;
   final String? status;
@@ -36,16 +40,27 @@ class OrderMapper {
   static String tableDisplayNumber(String tableNumber) =>
       'T${tableNumber.trim()}';
 
+  /// Compare key for a table number: "T015" -> "015". Leading zeros are kept
+  /// ("015" and "15" are different tables now that numbers are strings).
   static String normalizeTableKey(String value) {
     final trimmed = value.trim();
     if (trimmed.isEmpty) return trimmed;
-    final withoutPrefix = trimmed.replaceFirst(RegExp(r'^T'), '');
-    // "015" and "15" are the same table; keep a lone "0" intact.
-    if (RegExp(r'^0+\d+$').hasMatch(withoutPrefix)) {
-      final stripped = withoutPrefix.replaceFirst(RegExp(r'^0+(?=\d)'), '');
-      return stripped;
-    }
-    return withoutPrefix;
+    return trimmed.replaceFirst(RegExp(r'^T'), '');
+  }
+
+  /// Digits-only table key as written ("015"), or null when not a plain number.
+  static String? tableKeyFromRaw(Object? raw) {
+    if (raw == null) return null;
+    final key = normalizeTableKey(raw.toString());
+    return RegExp(r'^\d+$').hasMatch(key) ? key : null;
+  }
+
+  /// Table key from an order / table detail map (keeps leading zeros).
+  static String? tableKeyFromDetail(Map<String, dynamic> data) {
+    final table = data['table'];
+    return tableKeyFromRaw(data['table_number']) ??
+        (table is Map ? tableKeyFromRaw(table['table_number']) : null) ??
+        (table is Map ? tableKeyFromRaw(table['number']) : null);
   }
 
   /// Resolves the waiter user id on an order or table-session payload.
@@ -869,10 +884,10 @@ class OrderMapper {
 
     final sorted = List<Map<String, dynamic>>.from(tables);
     sorted.sort((a, b) {
-      final an = (a['table_number'] as num?)?.toInt() ??
+      final an = _readTableNumberField(a['table_number']) ??
           (a['id'] as num?)?.toInt() ??
           0;
-      final bn = (b['table_number'] as num?)?.toInt() ??
+      final bn = _readTableNumberField(b['table_number']) ??
           (b['id'] as num?)?.toInt() ??
           0;
       return an.compareTo(bn);
@@ -884,7 +899,7 @@ class OrderMapper {
 
     for (final table in sorted) {
       final id = (table['id'] as num?)?.toInt() ?? 0;
-      final tableNum = (table['table_number'] as num?)?.toInt() ?? id;
+      final tableNum = _readTableNumberField(table['table_number']) ?? id;
       final status = table['status'] ?? '—';
       final activeId = _activeOrderId(table);
       final hasSession = table['session'] is Map<String, dynamic>;
@@ -4219,10 +4234,13 @@ class OrderMapper {
     required int orderId,
     int? tableNumber,
     String? tableLabel,
+    String? tableKey,
   }) {
     final free = normalizeFreeZoneTicketLabel(tableLabel);
     if (free != null) return free;
     if (isLocalDraftKey(tableLabel)) return tableLabel!.trim().toUpperCase();
+    final key = tableKeyFromRaw(tableKey);
+    if (key != null) return 'T$key';
     if (tableNumber != null) return 'T$tableNumber';
     if (orderId > 0) return freeZoneTicketLabelForOrderId(orderId);
     return '—';
@@ -4327,6 +4345,7 @@ class OrderMapper {
       orderId: orderId,
       tableNumber: numericTable,
       tableLabel: rawLabel,
+      tableKey: tableKeyFromDetail(data),
     );
   }
 
@@ -4485,10 +4504,15 @@ class OrderMapper {
     required int tableNumber,
     required int numberOfGuests,
     int? tableId,
+    String? tableKey,
   }) {
     return SessionOrder(
       id: tableId != null && tableId > 0 ? -tableId : 0,
-      number: displayKey(orderId: 0, tableNumber: tableNumber),
+      number: displayKey(
+        orderId: 0,
+        tableNumber: tableNumber,
+        tableKey: tableKey,
+      ),
       numberColor: AppTheme.primary,
       group: '1',
       poste: '—',
@@ -4919,9 +4943,19 @@ class OrderMapper {
     return int.tryParse(normalized);
   }
 
+  /// Table number to send to open-by-number, exactly as typed (string, keeps
+  /// leading zeros). Null when empty / not a positive number.
+  static String? tableKeyForOpenByNumber(String tableNumber) {
+    final key = tableKeyFromRaw(tableNumber);
+    if (key == null) return null;
+    final value = int.tryParse(key);
+    return value == null || value < 1 ? null : key;
+  }
+
   /// POST /api/tables/open-by-number request body.
+  /// [tableNumber] is a `String` (leading zeros kept) or a legacy `int`.
   static Map<String, dynamic> buildOpenTableByNumberPayload({
-    required int tableNumber,
+    required Object tableNumber,
     required int numberOfGuests,
     required int waiterId,
     String? waiterName,
@@ -4947,8 +4981,23 @@ class OrderMapper {
   static ResolvedTable resolvedTableFromPayload(
     Map<String, dynamic> data, {
     int? fallbackTableNumber,
+    String? typedTableKey,
   }) {
-    return _toResolvedTable(data);
+    final table = _toResolvedTable(data);
+    // Keep the number as typed ("015") even if the server echoes an int.
+    final typed = tableKeyFromRaw(typedTableKey);
+    if (typed != null && int.tryParse(typed) == table.tableNumber) {
+      return ResolvedTable(
+        id: table.id,
+        tableNumber: table.tableNumber,
+        salesZoneId: table.salesZoneId,
+        existingOrderId: table.existingOrderId,
+        status: table.status,
+        isSeparated: table.isSeparated,
+        tableKey: typed,
+      );
+    }
+    return table;
   }
 
   /// Active order id from a 409 open-by-number response (table or nested data).
@@ -5142,6 +5191,8 @@ class OrderMapper {
     return ResolvedTable(
       id: id,
       tableNumber: tableNumber,
+      tableKey: tableKeyFromRaw(table['table_number']) ??
+          tableKeyFromRaw(table['number']),
       salesZoneId: _salesZoneIdFromTable(table),
       existingOrderId: orderId ?? _activeOrderId(table),
       status: table['status'] as String?,

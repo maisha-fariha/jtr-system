@@ -668,12 +668,13 @@ class OrderRepository {
 
     final parsedTableNumber =
         OrderMapper.parseTableNumberForOpenByNumber(tableNumber);
-    if (parsedTableNumber == null || parsedTableNumber < 1) {
+    final tableKey = OrderMapper.tableKeyForOpenByNumber(tableNumber);
+    if (parsedTableNumber == null || parsedTableNumber < 1 || tableKey == null) {
       throw ApiException(message: 'Numéro de table invalide.');
     }
 
     final openPayload = OrderMapper.buildOpenTableByNumberPayload(
-      tableNumber: parsedTableNumber,
+      tableNumber: tableKey,
       numberOfGuests: numberOfGuests,
       waiterId: waiterId,
       waiterName: waiterName,
@@ -689,7 +690,10 @@ class OrderRepository {
     try {
       logOrderFlow('POST /api/tables/open-by-number START table=$parsedTableNumber');
       final tableData = await _sessionRemote.openTableByNumber(openPayload);
-      table = OrderMapper.resolvedTableFromPayload(tableData);
+      table = OrderMapper.resolvedTableFromPayload(
+        tableData,
+        typedTableKey: tableKey,
+      );
       logOrderFlow(
         'POST /api/tables/open-by-number OK tableId=${table.id} '
         'number=${table.tableNumber}',
@@ -779,7 +783,7 @@ class OrderRepository {
       ...detail,
       'id': orderId,
       'table_id': table.id,
-      'table_number': table.tableNumber,
+      'table_number': table.tableKey ?? table.tableNumber,
     };
 
     try {
@@ -795,6 +799,7 @@ class OrderRepository {
     final displayNumber = OrderMapper.displayKey(
       orderId: orderId,
       tableNumber: table.tableNumber,
+      tableKey: table.tableKey,
     );
     final order = OrderMapper.fromOrderDetail(detail).copyWith(
       id: orderId,
@@ -973,7 +978,7 @@ class OrderRepository {
       else if (OrderMapper.isFreeZoneTicketLabel(tableNumber))
         'table_number': OrderMapper.normalizeFreeZoneTicketLabel(tableNumber)
       else if (table.tableNumber > 0)
-        'table_number': table.tableNumber,
+        'table_number': table.tableKey ?? table.tableNumber,
     };
 
     try {
@@ -1300,7 +1305,7 @@ class OrderRepository {
       ...detail,
       'id': orderId,
       'table_id': table.id,
-      'table_number': table.tableNumber,
+      'table_number': table.tableKey ?? table.tableNumber,
     };
 
     try {
@@ -1606,12 +1611,13 @@ class OrderRepository {
   }) async {
     final parsedTableNumber =
         OrderMapper.parseTableNumberForOpenByNumber(tableNumber);
-    if (parsedTableNumber == null || parsedTableNumber < 1) {
+    final tableKey = OrderMapper.tableKeyForOpenByNumber(tableNumber);
+    if (parsedTableNumber == null || parsedTableNumber < 1 || tableKey == null) {
       throw ApiException(message: 'Numéro de table invalide.');
     }
 
     final openPayload = OrderMapper.buildOpenTableByNumberPayload(
-      tableNumber: parsedTableNumber,
+      tableNumber: tableKey,
       numberOfGuests: numberOfGuests,
       waiterId: waiterId,
       waiterName: waiterName,
@@ -1626,7 +1632,10 @@ class OrderRepository {
     try {
       logOrderFlow('POST /api/tables/open-by-number START table=$parsedTableNumber');
       final tableData = await _sessionRemote.openTableByNumber(openPayload);
-      final table = OrderMapper.resolvedTableFromPayload(tableData);
+      final table = OrderMapper.resolvedTableFromPayload(
+        tableData,
+        typedTableKey: tableKey,
+      );
       logOrderFlow(
         'POST /api/tables/open-by-number OK tableId=${table.id} '
         'number=${table.tableNumber}',
@@ -1695,6 +1704,8 @@ class OrderRepository {
       final displayNumber = OrderMapper.displayKey(
         orderId: orderId,
         tableNumber: tableNumberForDisplay,
+        tableKey: table.tableKey ??
+            OrderMapper.tableKeyForOpenByNumber(tableNumber),
       );
       final mapped = OrderMapper.fromOrderDetail(detail).copyWith(
         id: orderId,
@@ -3386,6 +3397,7 @@ class OrderRepository {
         OrderMapper.displayKey(
           orderId: oldOrderId,
           tableNumber: OrderMapper.tableNumberFromDetail(detail),
+          tableKey: OrderMapper.tableKeyFromDetail(detail),
         );
     // Prefer the order's existing waiter — manager edits must not reassign.
     final resolvedWaiter =
@@ -3709,6 +3721,7 @@ class OrderRepository {
         OrderMapper.displayKey(
           orderId: oldOrderId,
           tableNumber: OrderMapper.tableNumberFromDetail(detail),
+          tableKey: OrderMapper.tableKeyFromDetail(detail),
         );
     // Prefer the order's existing waiter (same as simple recreate).
     final resolvedWaiter =
@@ -4294,6 +4307,7 @@ class OrderRepository {
             : OrderMapper.displayKey(
                 orderId: oldOrderId,
                 tableNumber: OrderMapper.tableNumberFromDetail(source),
+                tableKey: OrderMapper.tableKeyFromDetail(source),
               ));
     final waiterId = source == null
         ? null
@@ -4489,6 +4503,7 @@ class OrderRepository {
               OrderMapper.displayKey(
                 orderId: orderId,
                 tableNumber: OrderMapper.tableNumberFromDetail(detail),
+                tableKey: OrderMapper.tableKeyFromDetail(detail),
               ),
         );
       }
@@ -4888,6 +4903,7 @@ class OrderRepository {
           tableNumberHint: OrderMapper.displayKey(
             orderId: orderId,
             tableNumber: OrderMapper.tableNumberFromDetail(working),
+            tableKey: OrderMapper.tableKeyFromDetail(working),
           ),
         );
         lastAddItemLog = '${lastAddItemLog ?? ''}\n$apiLog';

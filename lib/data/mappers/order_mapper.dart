@@ -6125,11 +6125,7 @@ class OrderMapper {
         subTotal: _parseMoney(item['sub_total']),
         status: 'to_be_continued',
         comment: item['comment'] as String? ?? '',
-        menuSelections: item['menu_selections'] is List
-            ? (item['menu_selections'] as List)
-                .whereType<Map<String, dynamic>>()
-                .toList()
-            : const [],
+        menuSelections: _selectionsWithMessages(item),
         isStillMenuMissing: item['is_still_menu_missing'] == true,
         forCreate: false,
       );
@@ -6264,11 +6260,7 @@ class OrderMapper {
       final match = movable.removeAt(idx);
       final id = (match.item['id'] as num?)?.toInt() ?? 0;
       if (id > 0) cancelOrderLineByItemId(working, id);
-      final menuSelections = match.item['menu_selections'] is List
-          ? (match.item['menu_selections'] as List)
-              .whereType<Map<String, dynamic>>()
-              .toList()
-          : const <Map<String, dynamic>>[];
+      final menuSelections = _selectionsWithMessages(match.item);
       final newItem = _buildNewItemPayload(
         seatNumber: seatNumber,
         courseId: targetCourseId > 0 ? targetCourseId : 0,
@@ -9274,16 +9266,59 @@ class OrderMapper {
 
   static List<String> menuSelectionLabelsFromItem(Map<String, dynamic> item) {
     final menus = item['menu_selections'];
-    if (menus is! List || menus.isEmpty) return const [];
+    final messages = item['item_messages'];
+    final hasMenus = menus is List && menus.isNotEmpty;
+    final hasMessages = messages is List && messages.isNotEmpty;
+    if (!hasMenus && !hasMessages) return const [];
     // API often returns Map (not Map<String,dynamic>) — cast so labels survive.
     return menuSelectionLabelsFromMaps([
-      for (final m in menus)
-        if (m is Map) Map<String, dynamic>.from(m),
+      if (hasMenus)
+        for (final m in menus)
+          if (m is Map) Map<String, dynamic>.from(m),
+      // Message-group choices (e.g. Cuisson) show as sub-lines too.
+      if (hasMessages)
+        for (final m in messages)
+          if (m is Map) Map<String, dynamic>.from(m),
     ]);
   }
 
+  /// menu_selections plus item_messages (tagged by message_group_id), for
+  /// rebuilding an item payload without losing message-group choices.
+  static List<Map<String, dynamic>> _selectionsWithMessages(
+    Map<String, dynamic> item,
+  ) {
+    return [
+      if (item['menu_selections'] is List)
+        ...(item['menu_selections'] as List)
+            .whereType<Map<String, dynamic>>(),
+      if (item['item_messages'] is List)
+        ...(item['item_messages'] as List)
+            .whereType<Map<String, dynamic>>()
+            .where(isItemMessageSelection),
+    ];
+  }
+
+  /// Message-group choice (item_messages) rather than a menu product choice.
+  static bool isItemMessageSelection(Map<String, dynamic> selection) =>
+      selection.containsKey('message_group_id');
+
+  static List<Map<String, dynamic>> _itemMessagesForWrite(
+    List<Map<String, dynamic>> selections,
+  ) {
+    return [
+      for (final s in selections)
+        if (isItemMessageSelection(s))
+          {
+            'message_group_id': s['message_group_id'],
+            'selected_option_id': s['selected_option_id'],
+            'option_text': s['option_text'],
+            'message_group_name': s['message_group_name'],
+          },
+    ];
+  }
+
   static String? _menuSelectionLabel(Map<String, dynamic> selection) {
-    for (final key in ['selected_product_name', 'name', 'label']) {
+    for (final key in ['selected_product_name', 'name', 'label', 'option_text']) {
       final raw = selection[key];
       if (raw is String && raw.trim().isNotEmpty) {
         return raw.trim().toUpperCase();
@@ -9579,11 +9614,8 @@ class OrderMapper {
       subTotal: isOffer ? 0 : _parseMoney(item['sub_total']),
       status: item['status'] as String? ?? 'to_be_continued',
       comment: item['comment'] as String? ?? '',
-      menuSelections: item['menu_selections'] is List
-          ? (item['menu_selections'] as List)
-              .whereType<Map<String, dynamic>>()
-              .toList()
-          : const [],
+      // item_messages ride along so a rebuilt line keeps its choices.
+      menuSelections: _selectionsWithMessages(item),
       isStillMenuMissing: item['is_still_menu_missing'] == true,
       forCreate: false,
       uid: existingUid is String && existingUid.isNotEmpty ? existingUid : null,
@@ -9607,7 +9639,11 @@ class OrderMapper {
     double? enteredPrice,
     int? courseNumber,
   }) {
-    final sanitizedMenus = _menuSelectionsWithDisplayNames(menuSelections);
+    final sanitizedMenus = _menuSelectionsWithDisplayNames([
+      for (final s in menuSelections)
+        if (!isItemMessageSelection(s)) s,
+    ]);
+    final itemMessages = _itemMessagesForWrite(menuSelections);
     final effectiveSubTotal = isOffer ? 0.0 : subTotal;
 
     final payload = <String, dynamic>{
@@ -9624,7 +9660,7 @@ class OrderMapper {
       'menu_selections': sanitizedMenus,
       'is_still_menu_missing': isStillMenuMissing,
       // Backend expects the array on every item (message groups: see API).
-      'item_messages': <Map<String, dynamic>>[],
+      'item_messages': itemMessages,
       if (courseNumber != null && courseNumber > 0)
         'course_number': courseNumber,
       // Stable sort key before the API assigns a real timestamp/id.

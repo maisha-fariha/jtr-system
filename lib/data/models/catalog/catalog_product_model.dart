@@ -12,6 +12,7 @@ class CatalogProductModel {
     this.image,
     this.position = 0,
     this.menuCategories = const [],
+    this.messageGroups = const [],
   });
 
   final int id;
@@ -28,6 +29,9 @@ class CatalogProductModel {
   /// Backend catalog `position` — display order within a category (ascending).
   final int position;
   final List<ProductMenuCategoryModel> menuCategories;
+
+  /// Text options (e.g. Cuisson) from `message_groups` — sent as item_messages.
+  final List<ProductMessageGroupModel> messageGroups;
 
   /// Prix libre — only when products/list `price_type` is free (not by price).
   bool get isPrixLibre {
@@ -61,6 +65,7 @@ class CatalogProductModel {
     String? image,
     int? position,
     List<ProductMenuCategoryModel>? menuCategories,
+    List<ProductMessageGroupModel>? messageGroups,
   }) {
     return CatalogProductModel(
       id: id ?? this.id,
@@ -75,6 +80,7 @@ class CatalogProductModel {
       image: image ?? this.image,
       position: position ?? this.position,
       menuCategories: menuCategories ?? this.menuCategories,
+      messageGroups: messageGroups ?? this.messageGroups,
     );
   }
 
@@ -86,6 +92,8 @@ class CatalogProductModel {
       menuCategories: menuCategories.isNotEmpty
           ? menuCategories
           : previous.menuCategories,
+      messageGroups:
+          messageGroups.isNotEmpty ? messageGroups : previous.messageGroups,
       description: description ?? previous.description,
       // Keep prior position if this payload omitted it (parsed as 0).
       position: position != 0 || previous.position == 0
@@ -164,6 +172,8 @@ class CatalogProductModel {
             .toList()
         : <ProductMenuCategoryModel>[];
 
+    final rawGroups = json['message_groups'];
+
     return CatalogProductModel(
       id: (json['id'] as num?)?.toInt() ?? 0,
       name: json['name'] as String? ?? '',
@@ -177,6 +187,13 @@ class CatalogProductModel {
       image: json['image'] as String?,
       position: positionFromJson(json),
       menuCategories: menus,
+      messageGroups: rawGroups is List
+          ? (rawGroups
+              .whereType<Map<String, dynamic>>()
+              .map(ProductMessageGroupModel.fromJson)
+              .toList()
+            ..sort((a, b) => a.position.compareTo(b.position)))
+          : const [],
     );
   }
 
@@ -193,6 +210,7 @@ class CatalogProductModel {
         'position': position,
         'menu_categories':
             menuCategories.map((menu) => menu.toJson()).toList(),
+        'message_groups': messageGroups.map((g) => g.toJson()).toList(),
       };
 }
 
@@ -290,6 +308,86 @@ class ProductMenuOptionModel {
         'menu_price': menuPrice,
         'base_price': basePrice,
         'is_default': isDefault,
+        'position': position,
+      };
+}
+
+/// Text-option group on a composed product (`message_groups[]`).
+class ProductMessageGroupModel {
+  const ProductMessageGroupModel({
+    required this.id,
+    required this.name,
+    required this.isRequired,
+    required this.minSelections,
+    required this.maxSelections,
+    required this.options,
+    this.position = 0,
+  });
+
+  final int id;
+  final String name;
+  final bool isRequired;
+  final int minSelections;
+  final int maxSelections;
+  final int position;
+  final List<ProductMessageOptionModel> options;
+
+  /// Selections needed before Confirmer: only required groups enforce min.
+  int get requiredCount => isRequired ? (minSelections < 1 ? 1 : minSelections) : 0;
+
+  factory ProductMessageGroupModel.fromJson(Map<String, dynamic> json) {
+    final raw = json['options'];
+    final options = raw is List
+        ? (raw
+            .whereType<Map<String, dynamic>>()
+            .map(ProductMessageOptionModel.fromJson)
+            .toList()
+          ..sort((a, b) => a.position.compareTo(b.position)))
+        : <ProductMessageOptionModel>[];
+    return ProductMessageGroupModel(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      name: json['name'] as String? ?? '',
+      isRequired: json['is_required'] == true,
+      minSelections: (json['min_selections'] as num?)?.toInt() ?? 1,
+      maxSelections: (json['max_selections'] as num?)?.toInt() ?? 1,
+      position: (json['position'] as num?)?.toInt() ?? 0,
+      options: options,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'is_required': isRequired,
+        'min_selections': minSelections,
+        'max_selections': maxSelections,
+        'position': position,
+        'options': options.map((o) => o.toJson()).toList(),
+      };
+}
+
+class ProductMessageOptionModel {
+  const ProductMessageOptionModel({
+    required this.id,
+    required this.text,
+    this.position = 0,
+  });
+
+  final int id;
+  final String text;
+  final int position;
+
+  factory ProductMessageOptionModel.fromJson(Map<String, dynamic> json) {
+    return ProductMessageOptionModel(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      text: json['option_text'] as String? ?? '',
+      position: (json['position'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'option_text': text,
         'position': position,
       };
 }

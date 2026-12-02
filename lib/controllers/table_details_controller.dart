@@ -27,6 +27,7 @@ import '../utils/app_snackbar.dart';
 import '../widgets/api_debug_dialog.dart';
 import '../widgets/app_confirm_dialog.dart';
 import '../widgets/menu_message_typing_dialog.dart';
+import '../widgets/message_groups_picker_dialog.dart';
 import '../widgets/prix_libre_price_dialog.dart';
 import '../widgets/stock_define_dialog.dart';
 import '../widgets/stock_exhausted_dialog.dart';
@@ -1206,6 +1207,14 @@ class TableDetailsController extends GetxController {
       final loadedProducts = await _catalogRepository.getProducts();
       categoryRoots.assignAll(loadedTree);
       products.assignAll(loadedProducts);
+      // Cache can be stale (menu added/changed in back office): swap in the
+      // fresh list once the background refresh lands.
+      final pendingRefresh = _catalogRepository.lastProductsRefresh;
+      if (pendingRefresh != null) {
+        unawaited(pendingRefresh.then((fresh) {
+          if (fresh != null && fresh.isNotEmpty) products.assignAll(fresh);
+        }));
+      }
       categoryPath.clear();
       if (selectedCategoryIndex.value >= currentLevelCategories.length) {
         selectedCategoryIndex.value = 0;
@@ -3618,6 +3627,25 @@ class TableDetailsController extends GetxController {
           product.id,
         );
       }
+      if (detail.menuCategories.isEmpty && detail.messageGroups.isEmpty) {
+        // Some list rows omit message_groups — fetch the detail once more.
+        detail = await _catalogRepository.getProductDetail(
+          product.id,
+          forceRefresh: true,
+        );
+      }
+      if (detail.menuCategories.isEmpty && detail.messageGroups.isNotEmpty) {
+        // Text options only (e.g. Cuisson): no menu screen, send item_messages.
+        final messages = await MessageGroupsPickerDialog.show(detail);
+        if (messages == null) return;
+        await _addComposedWithSelections(
+          detail: detail,
+          selections: messages,
+          quantity: quantity,
+          layoutHints: layoutHints,
+        );
+        return;
+      }
       if (detail.menuCategories.isEmpty) {
         AppSnackbar.show(
           'Erreur',
@@ -3667,31 +3695,11 @@ class TableDetailsController extends GetxController {
       );
       if (menuSelections.isEmpty) return;
 
-      final rollbackSnapshot =
-          order != null ? OrderOptimisticSync.deepSnapshot(order!) : null;
-
-      _applyAddComposedProductToUi(
-        product: detail,
-        menuSelections: menuSelections,
+      await _addComposedWithSelections(
+        detail: detail,
+        selections: menuSelections,
         quantity: quantity,
         layoutHints: layoutHints,
-      );
-      _trackLocalDraftAddComposed(
-        product: detail,
-        menuSelections: menuSelections,
-        quantity: quantity,
-      );
-      stockVisual.consumeLocally(product.id, quantity);
-      if (_mutationsAreLocalOnly) return;
-      if (_isLocalDraft) return;
-      unawaited(
-        _syncAddComposedProductInBackground(
-          product: detail,
-          menuSelections: menuSelections,
-          quantity: quantity,
-          rollbackSnapshot: rollbackSnapshot,
-          layoutHints: layoutHints,
-        ),
       );
     } on ApiException catch (e) {
       debugPrint(_orderRepository.lastAddItemLog);
@@ -3699,6 +3707,41 @@ class TableDetailsController extends GetxController {
     } catch (_) {
       AppSnackbar.show('Erreur', 'Impossible d\'ajouter l\'article.');
     }
+  }
+
+  /// Shared tail of the composed-add flow (menu categories or message groups).
+  Future<void> _addComposedWithSelections({
+    required CatalogProductModel detail,
+    required List<Map<String, dynamic>> selections,
+    required int quantity,
+    required List<OrderDisplayEntry>? layoutHints,
+  }) async {
+    final rollbackSnapshot =
+        order != null ? OrderOptimisticSync.deepSnapshot(order!) : null;
+
+    _applyAddComposedProductToUi(
+      product: detail,
+      menuSelections: selections,
+      quantity: quantity,
+      layoutHints: layoutHints,
+    );
+    _trackLocalDraftAddComposed(
+      product: detail,
+      menuSelections: selections,
+      quantity: quantity,
+    );
+    stockVisual.consumeLocally(detail.id, quantity);
+    if (_mutationsAreLocalOnly) return;
+    if (_isLocalDraft) return;
+    unawaited(
+      _syncAddComposedProductInBackground(
+        product: detail,
+        menuSelections: selections,
+        quantity: quantity,
+        rollbackSnapshot: rollbackSnapshot,
+        layoutHints: layoutHints,
+      ),
+    );
   }
 
   void _applyAddSimpleProductToUi(

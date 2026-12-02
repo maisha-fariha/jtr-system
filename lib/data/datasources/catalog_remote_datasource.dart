@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import '../../core/network/api_client.dart';
 import '../../core/network/api_endpoints.dart';
 import '../../core/network/api_exception.dart';
@@ -88,6 +90,10 @@ class CatalogRemoteDataSource {
       if (rows is! List) return;
       for (final row in rows) {
         if (row is Map<String, dynamic>) {
+          if (row['is_composed'] == true) {
+            _debugDumpJson(
+                'products/list ROW ${row['id']} "${row['name']}"', row);
+          }
           products.add(CatalogProductModel.fromJson(row));
         }
       }
@@ -180,6 +186,24 @@ class CatalogRemoteDataSource {
       );
     }
 
-    return CatalogProductModel.fromJson(envelope.data!);
+    final product = CatalogProductModel.fromJson(envelope.data!);
+    if (product.isComposed) {
+      _debugDumpJson('product/${product.id} DETAIL "${product.name}"',
+          envelope.data!);
+    }
+    return product;
+  }
+
+  // Diagnostic: full raw JSON, chunked so the console does not truncate it.
+  static void _debugDumpJson(String label, Map<String, dynamic> json) {
+    final text = const JsonEncoder.withIndent('  ').convert(json);
+    // ignore: avoid_print
+    print('[Catalog] ===== $label =====');
+    for (var i = 0; i < text.length; i += 800) {
+      // ignore: avoid_print
+      print(text.substring(i, i + 800 > text.length ? text.length : i + 800));
+    }
+    // ignore: avoid_print
+    print('[Catalog] ===== end =====');
   }
 }

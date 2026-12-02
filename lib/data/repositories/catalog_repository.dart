@@ -135,12 +135,24 @@ class CatalogRepository {
     return merged;
   }
 
-  Future<void> _refreshProductsInBackground() async {
+  /// Result of the last cache-first background refresh (null if it failed or
+  /// was offline). Lets screens swap in menus/`is_composed` changed on the
+  /// backend without waiting for the next app start.
+  Future<List<CatalogProductModel>?>? lastProductsRefresh;
+
+  void _refreshProductsInBackground() {
+    lastProductsRefresh = _refreshProducts();
+  }
+
+  Future<List<CatalogProductModel>?> _refreshProducts() async {
     try {
-      if (!await _connectivity.isOnline) return;
+      if (!await _connectivity.isOnline) return null;
       final products = await _remote.fetchAllProducts();
       await _saveProductsMergedWithCache(products);
-    } catch (_) {}
+      return _local.readProducts();
+    } catch (_) {
+      return null;
+    }
   }
 
   /// List rows may omit `price_type`; keep detail fields from prior cache.

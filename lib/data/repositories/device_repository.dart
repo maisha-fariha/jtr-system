@@ -42,6 +42,10 @@ class DeviceRepository {
 
   static const appVersion = '1.0.1';
 
+  /// Longest the splash waits for the POS before falling back to the offline
+  /// path (Dio's own timeouts are 30 s, which looks like a frozen app).
+  static const startupSessionTimeout = Duration(seconds: 8);
+
   Future<bool> get hasStoredCredentials => _secureStorage.hasCredentials;
 
   Future<DeviceCredentials?> readStoredCredentials() =>
@@ -91,7 +95,9 @@ class DeviceRepository {
     );
 
     try {
-      final session = await _remote.fetchSession();
+      // TimeoutException lands in the network catch below (keeps credentials).
+      final session =
+          await _remote.fetchSession().timeout(startupSessionTimeout);
       if (session.isActive) {
         logDeviceActivation(
           phase: 'GATE_SESSION_ACTIVE',

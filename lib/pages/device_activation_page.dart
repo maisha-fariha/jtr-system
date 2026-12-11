@@ -68,7 +68,7 @@ class DeviceActivationPage extends GetView<DeviceActivationController> {
                     // Rapport: pick an already-activated restaurant, no rescan.
                     if (controller.savedRestaurants.isNotEmpty) ...[
                       _SavedRestaurantsCard(controller: controller),
-                      JtrResponsive.getResponsiveSpacing(context, 20),
+                      JtrResponsive.getResponsiveSpacing(context, 16),
                     ],
                     Container(
                       width: double.infinity,
@@ -490,7 +490,8 @@ class _FieldLabel extends StatelessWidget {
   }
 }
 
-/// Rapport — restaurants already activated on this phone.
+/// Rapport — restaurants already activated on this phone. Kept light and
+/// compact so the activation (scan) card below stays the main action.
 class _SavedRestaurantsCard extends StatelessWidget {
   const _SavedRestaurantsCard({required this.controller});
 
@@ -501,53 +502,54 @@ class _SavedRestaurantsCard extends StatelessWidget {
     return Obx(() {
       final busy = controller.isOpeningSavedRestaurant.value;
       final activeId = controller.activeRestaurantId.value;
-      return Container(
-        width: double.infinity,
-        padding: JtrResponsive.getResponsivePadding(
-          context,
-          horizontal: 20,
-          vertical: 20,
-        ),
-        decoration: BoxDecoration(
-          color: AppTheme.background,
-          borderRadius: BorderRadius.circular(
-            JtrResponsive.getResponsiveRadius(context, 24),
+      final label = TextStyle(
+        fontSize: JtrResponsive.getResponsiveFontSize(context, 12),
+        fontWeight: FontWeight.w700,
+        letterSpacing: 1.1,
+        color: AppTheme.textSecondary,
+      );
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: EdgeInsets.only(
+              left: JtrResponsive.getResponsiveWidth(context, 4),
+              bottom: JtrResponsive.getResponsiveHeight(context, 8),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.history_rounded,
+                  size: JtrResponsive.getResponsiveSize(context, 16),
+                  color: AppTheme.textSecondary,
+                ),
+                SizedBox(width: JtrResponsive.getResponsiveWidth(context, 6)),
+                Text('RESTAURANTS RÉCENTS', style: label),
+              ],
+            ),
           ),
-          border: Border.all(color: AppTheme.cardBorder),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              'Restaurants enregistrés',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: JtrResponsive.getResponsiveFontSize(context, 18),
-                fontWeight: FontWeight.w800,
-                color: AppTheme.primary,
-              ),
+          for (final r in controller.savedRestaurants)
+            _SavedRestaurantTile(
+              restaurant: r,
+              isActive: r.id == activeId,
+              enabled: !busy,
+              onTap: () => controller.openSavedRestaurant(r),
             ),
-            JtrResponsive.getResponsiveSpacing(context, 6),
-            Text(
-              'Choisissez un restaurant déjà activé pour continuer '
-              'sans scanner le QR.',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: JtrResponsive.getResponsiveFontSize(context, 12),
-                color: AppTheme.textSecondary,
-                height: 1.4,
+          JtrResponsive.getResponsiveSpacing(context, 6),
+          Row(
+            children: [
+              Expanded(child: Divider(color: AppTheme.cardBorder)),
+              Padding(
+                padding: JtrResponsive.getResponsivePadding(
+                  context,
+                  horizontal: 10,
+                ),
+                child: Text('OU NOUVEAU RESTAURANT', style: label),
               ),
-            ),
-            JtrResponsive.getResponsiveSpacing(context, 14),
-            for (final r in controller.savedRestaurants)
-              _SavedRestaurantTile(
-                restaurant: r,
-                isActive: r.id == activeId,
-                enabled: !busy,
-                onTap: () => controller.openSavedRestaurant(r),
-              ),
-          ],
-        ),
+              Expanded(child: Divider(color: AppTheme.cardBorder)),
+            ],
+          ),
+        ],
       );
     });
   }
@@ -569,30 +571,51 @@ class _SavedRestaurantTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final radius = BorderRadius.circular(
-      JtrResponsive.getResponsiveRadius(context, 14),
+      JtrResponsive.getResponsiveRadius(context, 12),
     );
+    final name = (restaurant.tenantSchema.trim().isNotEmpty
+            ? restaurant.tenantSchema
+            : restaurant.displayName)
+        .toUpperCase();
     return Padding(
       padding: EdgeInsets.only(
         bottom: JtrResponsive.getResponsiveHeight(context, 8),
       ),
       child: Material(
-        color: AppTheme.primary.withValues(alpha: isActive ? 0.16 : 0.08),
-        borderRadius: radius,
+        color: Colors.transparent,
         child: InkWell(
           borderRadius: radius,
           onTap: enabled ? onTap : null,
-          child: Padding(
+          child: Ink(
+            decoration: BoxDecoration(
+              borderRadius: radius,
+              border: Border.all(
+                color: isActive
+                    ? AppTheme.primary.withValues(alpha: 0.6)
+                    : AppTheme.cardBorder,
+              ),
+            ),
             padding: JtrResponsive.getResponsivePadding(
               context,
-              horizontal: 14,
-              vertical: 12,
+              horizontal: 12,
+              vertical: 10,
             ),
             child: Row(
               children: [
-                Icon(
-                  Icons.storefront_rounded,
-                  color: AppTheme.primary,
-                  size: JtrResponsive.getResponsiveSize(context, 22),
+                Container(
+                  width: JtrResponsive.getResponsiveSize(context, 34),
+                  height: JtrResponsive.getResponsiveSize(context, 34),
+                  decoration: BoxDecoration(
+                    color: AppTheme.primary.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(
+                      JtrResponsive.getResponsiveRadius(context, 10),
+                    ),
+                  ),
+                  child: Icon(
+                    Icons.storefront_rounded,
+                    color: AppTheme.primary,
+                    size: JtrResponsive.getResponsiveSize(context, 18),
+                  ),
                 ),
                 SizedBox(width: JtrResponsive.getResponsiveWidth(context, 12)),
                 Expanded(
@@ -600,12 +623,7 @@ class _SavedRestaurantTile extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        // Same name as the login pill: the tenant schema
-                        // (the device label, e.g. "TEST", is not the restaurant).
-                        (restaurant.tenantSchema.trim().isNotEmpty
-                                ? restaurant.tenantSchema
-                                : restaurant.displayName)
-                            .toUpperCase(),
+                        name,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -617,7 +635,9 @@ class _SavedRestaurantTile extends StatelessWidget {
                         ),
                       ),
                       Text(
-                        restaurant.apiBaseUrl,
+                        isActive
+                            ? 'Restaurant actuel · ${restaurant.apiBaseUrl}'
+                            : restaurant.apiBaseUrl,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -629,11 +649,19 @@ class _SavedRestaurantTile extends StatelessWidget {
                     ],
                   ),
                 ),
+                SizedBox(width: JtrResponsive.getResponsiveWidth(context, 8)),
+                Text(
+                  'Ouvrir',
+                  style: TextStyle(
+                    color: AppTheme.primary,
+                    fontWeight: FontWeight.w700,
+                    fontSize: JtrResponsive.getResponsiveFontSize(context, 12),
+                  ),
+                ),
                 Icon(
-                  isActive
-                      ? Icons.check_circle_rounded
-                      : Icons.chevron_right_rounded,
+                  Icons.chevron_right_rounded,
                   color: AppTheme.primary,
+                  size: JtrResponsive.getResponsiveSize(context, 20),
                 ),
               ],
             ),

@@ -5,6 +5,7 @@ import 'package:get/get.dart';
 import '../controllers/device_activation_controller.dart';
 import '../core/config/device_activation_bypass.dart';
 import '../controllers/theme_controller.dart';
+import '../jtr_mobile/restaurants/rapport_saved_restaurant.dart';
 import '../routes/app_pages.dart';
 import '../utils/app_navigation.dart';
 import '../utils/app_theme.dart';
@@ -64,6 +65,11 @@ class DeviceActivationPage extends GetView<DeviceActivationController> {
                     ],
                     const ThemedAssetImage.logo(),
                     JtrResponsive.getResponsiveSpacing(context, 28),
+                    // Rapport: pick an already-activated restaurant, no rescan.
+                    if (controller.savedRestaurants.isNotEmpty) ...[
+                      _SavedRestaurantsCard(controller: controller),
+                      JtrResponsive.getResponsiveSpacing(context, 20),
+                    ],
                     Container(
                       width: double.infinity,
                       padding: JtrResponsive.getResponsivePadding(
@@ -479,6 +485,160 @@ class _FieldLabel extends StatelessWidget {
         fontSize: JtrResponsive.getResponsiveFontSize(context, 14),
         fontWeight: FontWeight.w700,
         color: AppTheme.darkText,
+      ),
+    );
+  }
+}
+
+/// Rapport — restaurants already activated on this phone.
+class _SavedRestaurantsCard extends StatelessWidget {
+  const _SavedRestaurantsCard({required this.controller});
+
+  final DeviceActivationController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    return Obx(() {
+      final busy = controller.isOpeningSavedRestaurant.value;
+      final activeId = controller.activeRestaurantId.value;
+      return Container(
+        width: double.infinity,
+        padding: JtrResponsive.getResponsivePadding(
+          context,
+          horizontal: 20,
+          vertical: 20,
+        ),
+        decoration: BoxDecoration(
+          color: AppTheme.background,
+          borderRadius: BorderRadius.circular(
+            JtrResponsive.getResponsiveRadius(context, 24),
+          ),
+          border: Border.all(color: AppTheme.cardBorder),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Restaurants enregistrés',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: JtrResponsive.getResponsiveFontSize(context, 18),
+                fontWeight: FontWeight.w800,
+                color: AppTheme.primary,
+              ),
+            ),
+            JtrResponsive.getResponsiveSpacing(context, 6),
+            Text(
+              'Choisissez un restaurant déjà activé pour continuer '
+              'sans scanner le QR.',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: JtrResponsive.getResponsiveFontSize(context, 12),
+                color: AppTheme.textSecondary,
+                height: 1.4,
+              ),
+            ),
+            JtrResponsive.getResponsiveSpacing(context, 14),
+            for (final r in controller.savedRestaurants)
+              _SavedRestaurantTile(
+                restaurant: r,
+                isActive: r.id == activeId,
+                enabled: !busy,
+                onTap: () => controller.openSavedRestaurant(r),
+              ),
+          ],
+        ),
+      );
+    });
+  }
+}
+
+class _SavedRestaurantTile extends StatelessWidget {
+  const _SavedRestaurantTile({
+    required this.restaurant,
+    required this.isActive,
+    required this.enabled,
+    required this.onTap,
+  });
+
+  final RapportSavedRestaurant restaurant;
+  final bool isActive;
+  final bool enabled;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(
+      JtrResponsive.getResponsiveRadius(context, 14),
+    );
+    return Padding(
+      padding: EdgeInsets.only(
+        bottom: JtrResponsive.getResponsiveHeight(context, 8),
+      ),
+      child: Material(
+        color: AppTheme.primary.withValues(alpha: isActive ? 0.16 : 0.08),
+        borderRadius: radius,
+        child: InkWell(
+          borderRadius: radius,
+          onTap: enabled ? onTap : null,
+          child: Padding(
+            padding: JtrResponsive.getResponsivePadding(
+              context,
+              horizontal: 14,
+              vertical: 12,
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.storefront_rounded,
+                  color: AppTheme.primary,
+                  size: JtrResponsive.getResponsiveSize(context, 22),
+                ),
+                SizedBox(width: JtrResponsive.getResponsiveWidth(context, 12)),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        // Same name as the login pill: the tenant schema
+                        // (the device label, e.g. "TEST", is not the restaurant).
+                        (restaurant.tenantSchema.trim().isNotEmpty
+                                ? restaurant.tenantSchema
+                                : restaurant.displayName)
+                            .toUpperCase(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.8,
+                          color: AppTheme.darkText,
+                          fontSize:
+                              JtrResponsive.getResponsiveFontSize(context, 14),
+                        ),
+                      ),
+                      Text(
+                        restaurant.apiBaseUrl,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: AppTheme.textSecondary,
+                          fontSize:
+                              JtrResponsive.getResponsiveFontSize(context, 11),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(
+                  isActive
+                      ? Icons.check_circle_rounded
+                      : Icons.chevron_right_rounded,
+                  color: AppTheme.primary,
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
+import '../core/app_flavor.dart';
 import '../core/config/api_config.dart';
 import '../core/config/device_activation_bypass.dart';
 import '../core/network/api_exception.dart';
@@ -11,7 +13,10 @@ import '../data/mappers/device_activation_mapper.dart';
 import '../data/models/device_activation_models.dart';
 import '../data/repositories/auth_repository.dart';
 import '../data/repositories/device_repository.dart';
+import '../core/storage/device_secure_storage.dart';
 import '../data/repositories/session_repository.dart';
+import '../jtr_mobile/restaurants/rapport_restaurant_store.dart';
+import '../jtr_mobile/restaurants/rapport_saved_restaurant.dart';
 import '../pages/device_qr_scan_page.dart';
 import '../routes/app_pages.dart';
 import '../services/reverb_realtime_service.dart';
@@ -73,6 +78,62 @@ class DeviceActivationController extends GetxController {
   void _pinBypassDisplayUrl() {
     if (!usesStaticBypassApi) return;
     apiBaseUrlController.text = DeviceActivationBypass.apiBaseUrl;
+  }
+
+  /// Rapport only — restaurants already activated on this phone.
+  final savedRestaurants = <RapportSavedRestaurant>[].obs;
+  final activeRestaurantId = RxnString();
+  final isOpeningSavedRestaurant = false.obs;
+
+  @override
+  void onInit() {
+    super.onInit();
+    if (AppFlavorConfig.isRapport) {
+      unawaited(_loadSavedRestaurants());
+    }
+  }
+
+  Future<void> _loadSavedRestaurants() async {
+    if (!Get.isRegistered<RapportRestaurantStore>()) return;
+    try {
+      final store = Get.find<RapportRestaurantStore>();
+      savedRestaurants.assignAll(await store.readAll());
+      final active = await _deviceRepository.readStoredCredentials();
+      activeRestaurantId.value = active == null
+          ? null
+          : RapportSavedRestaurant.fromCredentials(active).id;
+    } catch (_) {
+      savedRestaurants.clear();
+    }
+  }
+
+  /// Rapport only — reuse a saved restaurant binding (no new QR scan), then
+  /// go to that restaurant's login.
+  Future<void> openSavedRestaurant(RapportSavedRestaurant restaurant) async {
+    if (!AppFlavorConfig.isRapport || isOpeningSavedRestaurant.value) return;
+    if (!Get.isRegistered<RapportRestaurantStore>() ||
+        !Get.isRegistered<DeviceSecureStorage>()) {
+      return;
+    }
+    isOpeningSavedRestaurant.value = true;
+    _clearFeedback();
+    try {
+      final creds = restaurant.toCredentials();
+      await Get.find<DeviceSecureStorage>().saveCredentials(creds);
+      await Get.find<RapportRestaurantStore>().upsertAndSelect(restaurant);
+      ApiConfig.applyRuntime(
+        baseUrl: creds.apiBaseUrl,
+        tenantSchema: creds.tenantSchema,
+        deviceId: creds.deviceId,
+        deviceToken: creds.deviceToken,
+      );
+      _deviceRepository.applyRuntimeConfigOnly();
+      await _goToLoginRequiringAuth();
+    } catch (_) {
+      _showError('Impossible d\'ouvrir ce restaurant.');
+    } finally {
+      isOpeningSavedRestaurant.value = false;
+    }
   }
 
   @override
